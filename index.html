@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 建筑病害诊断系统</title>
+<meta name="claude:search" content="一个三维 AI 古建筑病害诊断系统演示页面。用户设置检测范围和参数后运行推理，系统在三层楼阁模型上扫描点云并标出病害构件，再逐条人工复核、抽查并写入 BIM 模型。深色控制台界面，带三维模型、点云扫描、病害标注卡片和 3D 打印复核样件演示。">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<style>
+:root{color-scheme:dark;--bg:#0e1114;--panel:#151a1f;--panel2:#1b2228;--line:#28323a;--ink:#e9edf0;--mute:#8d9aa5;--qing:#6fb7ad;--jun:#c8424f;--amber:#d9a347;--grey:#69737c}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--panel2);border-radius:8px;padding:8px 14px;min-height:40px}
+button:hover:not(:disabled){border-color:var(--qing)}
+button:disabled{opacity:.4;cursor:not-allowed}
+button:focus-visible,input:focus-visible{outline:2px solid var(--qing);outline-offset:2px}
+.pri{background:var(--qing);color:#0c1513;border-color:var(--qing);font-weight:700}
+.dan{background:transparent;border-color:var(--jun);color:#f1a3aa}
+h3{margin:0 0 10px;font-size:14px;font-weight:700;color:var(--mute)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#app{display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100vh}
+header{display:flex;align-items:center;gap:24px;padding:10px 20px;border-bottom:1px solid var(--line);background:var(--panel)}
+header h1{margin:0;font-size:20px;font-weight:700;white-space:nowrap}
+header h1 small{display:block;font-size:12px;font-weight:400;color:var(--mute)}
+#stages{display:flex;gap:6px;flex:1;overflow-x:auto}
+.st{flex:1;min-width:120px;padding:6px 10px;border-radius:8px;border:1px solid var(--line);font-size:13px;color:var(--mute)}
+.st b{display:block;color:var(--ink);font-weight:500}
+.st.on{border-color:var(--qing);background:rgba(111,183,173,.12)}
+.st.done b::after{content:" ✓";color:var(--qing)}
+main{display:grid;grid-template-columns:300px minmax(0,1fr) 410px;min-height:0}
+aside{overflow-y:auto;padding:16px;background:var(--panel);border-right:1px solid var(--line)}
+aside.r{border-right:0;border-left:1px solid var(--line)}
+.box{margin-bottom:18px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:20px;border:1px solid var(--line);font-size:14px;cursor:pointer;user-select:none;min-height:36px}
+.chip.on{border-color:var(--qing);color:var(--qing)}
+.src{display:grid;grid-template-columns:auto 1fr auto;gap:4px 10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}
+.src i{width:8px;height:8px;border-radius:50%;background:var(--qing)}
+.src span{color:var(--mute);font-size:12px;grid-column:2}
+.src label{grid-row:1/3;grid-column:3;display:flex;align-items:center;gap:6px;font-size:12px;color:var(--mute);cursor:pointer}
+.prm{display:grid;grid-template-columns:1fr auto;gap:6px;align-items:center;margin-bottom:12px;font-size:14px}
+.prm b{font-size:20px;color:var(--qing);font-variant-numeric:tabular-nums}
+.prm input[type=range]{grid-column:1/3;width:100%;accent-color:var(--qing)}
+#run{width:100%;min-height:48px;font-size:16px}
+#prog{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin:12px 0 6px}
+#prog i{display:block;height:100%;width:0;background:var(--qing)}
+#log{font-size:12px;line-height:1.7;color:var(--mute);max-height:220px;overflow-y:auto}
+#log p{margin:0}
+#log p.k{color:var(--ink)}
+.note{font-size:12px;color:var(--mute);line-height:1.6;border-left:2px solid var(--amber);padding-left:10px}
+</style>
+<div id="app">
+<header>
+  <h1>钧瓷博物馆 · AI 建筑病害诊断系统<small>第二阶段 · AI 病害检测　技术工程员主操作 · 交互设计员供数 · 运维分析员抽查 · BIM建模员接收</small></h1>
+  <div id="stages"></div>
+</header>
+<main>
+<aside>
+  <div class="box"><h3>① 检测范围 · 地上三层</h3><div class="chips" id="scope"></div></div>
+  <div class="box"><h3>② 数据就位</h3><div id="srcs"></div></div>
+  <div class="box"><h3>③ 推理参数</h3>
+    <div class="prm"><span>点云切片间距</span><b id="sliceV">5 mm</b><input id="slice" type="range" min="2" max="20" step="1" value="5" aria-label="切片间距"></div>
+    <div class="prm"><span>置信度阈值</span><b id="thrV">0.80</b><input id="thr" type="range" min="0.5" max="0.95" step="0.01" value="0.80" aria-label="置信度阈值"></div>
+    <button id="run" class="pri">运行推理</button>
+    <div id="prog"><i></i></div>
+    <div id="log"><p>等待运行。以校核后的 CAD 底图为空间基准，融合点云切片与现场影像输入 AI 系统。</p></div>
+  </div>
+  <div class="box note">AI 检测只做辅助，不下结论：每处病害回到点云切片和现场照片逐一比对，人工确认后才写入构件。置信度低于阈值的一律转现场复查；裂缝宽度以现场实测为准。</div>
+</aside>
+<style>
+#view{position:relative;overflow:hidden;background:radial-gradient(ellipse at 50% 30%,#1a2229,#0b0e11 75%)}
+#view canvas{display:block}
+#tools{position:absolute;left:14px;top:14px;display:flex;flex-wrap:wrap;gap:6px}
+#tools button{min-height:36px;padding:6px 12px;font-size:13px;background:rgba(21,26,31,.85)}
+#tools button.on{border-color:var(--qing);color:var(--qing)}
+#marks{position:absolute;inset:0;pointer-events:none}
+.mk{position:absolute;transform:translate(-50%,-100%);pointer-events:auto;cursor:pointer;display:flex;flex-direction:column;align-items:center}
+.mk span{font-size:12px;white-space:nowrap;padding:3px 8px;border-radius:6px;background:rgba(14,17,20,.88);border:1px solid var(--jun)}
+.mk i{width:2px;height:22px;background:var(--jun)}
+.mk em{width:12px;height:12px;border-radius:50%;background:var(--jun);box-shadow:0 0 0 6px rgba(200,66,79,.25);animation:pl 1.4s infinite}
+.mk.ok span{border-color:var(--qing)}.mk.ok i,.mk.ok em{background:var(--qing);box-shadow:0 0 0 6px rgba(111,183,173,.22)}
+.mk.no span{border-color:var(--grey);color:var(--mute)}.mk.no i,.mk.no em{background:var(--grey);box-shadow:none;animation:none}
+.mk.site span{border-color:var(--amber);border-style:dashed}.mk.site i,.mk.site em{background:var(--amber);box-shadow:0 0 0 6px rgba(217,163,71,.2)}
+.mk.sel span{background:var(--ink);color:#111}
+@keyframes pl{50%{box-shadow:0 0 0 11px rgba(200,66,79,0)}}
+#hud{position:absolute;right:14px;top:14px;font-size:12px;color:var(--mute);text-align:right;background:rgba(14,17,20,.75);padding:8px 12px;border-radius:8px}
+#hud b{color:var(--ink);font-weight:500}
+#pick{position:absolute;left:14px;bottom:14px;max-width:340px;font-size:13px;background:rgba(14,17,20,.88);border:1px solid var(--line);border-radius:10px;padding:10px 14px;display:none}
+#pick b{font-size:15px}
+#legend{position:absolute;right:14px;bottom:14px;display:flex;gap:12px;font-size:12px;color:var(--mute);background:rgba(14,17,20,.75);padding:6px 12px;border-radius:8px}
+#legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+#toast{position:absolute;left:50%;top:18px;transform:translateX(-50%);background:var(--qing);color:#0c1513;font-weight:700;padding:10px 20px;border-radius:10px;display:none;max-width:80%;text-align:center}
+#voiceCap{position:absolute;left:50%;bottom:64px;transform:translateX(-50%);width:min(760px,86%);background:rgba(14,17,20,.9);border:1px solid var(--qing);border-radius:12px;padding:12px 18px;font-size:16px;display:none}
+#voiceCap b{color:var(--qing);margin-right:8px}
+</style>
+<section id="view">
+  <div id="tools">
+    <button data-v="all">整体视图</button><button data-v="top">俯视</button><button id="xray">X 光透视</button><button id="cut">剖切</button><button id="voice" class="on">AI 语音 开</button>
+  </div>
+  <div id="marks"></div>
+  <div id="hud">三维模型 · <b>钧瓷博物馆</b><br>构件 <b id="nComp">0</b> · 点云 <b id="nPts">0</b> 点</div>
+  <div id="pick"></div>
+  <div id="toast"></div>
+  <div id="voiceCap"></div>
+  <div id="legend"><span><i style="background:var(--jun)"></i>待复核</span><span><i style="background:var(--qing)"></i>已确认</span><span><i style="background:var(--grey)"></i>已排除</span><span><i style="background:var(--amber)"></i>转现场复查</span></div>
+</section>
+<style>
+#tabs{display:flex;gap:6px;margin-bottom:10px}
+#tabs button{flex:1;min-height:36px;padding:6px;font-size:13px}
+#tabs button.on{border-color:var(--qing);color:var(--qing)}
+#list{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}
+.card{border:1px solid var(--line);border-left:3px solid var(--jun);border-radius:8px;padding:8px 12px;cursor:pointer;background:var(--panel2)}
+.card.ok{border-left-color:var(--qing)}.card.no{border-left-color:var(--grey);opacity:.7}.card.site{border-left-color:var(--amber)}
+.card.sel{border-color:var(--ink)}
+.card .t{display:flex;justify-content:space-between;gap:8px;font-size:14px}
+.card .t b{font-weight:500}
+.card .s{font-size:12px;color:var(--mute)}
+.cf{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mute);margin-top:4px}
+.cf i{flex:1;height:4px;background:var(--line);border-radius:2px;overflow:hidden}
+.cf i u{display:block;height:100%;background:var(--qing)}
+.tag{font-size:11px;padding:1px 7px;border-radius:10px;border:1px solid var(--line);white-space:nowrap}
+#detail{border-top:1px solid var(--line);padding-top:14px}
+#detail .empty{color:var(--mute);font-size:14px}
+.kv{display:grid;grid-template-columns:5.5em 1fr;gap:4px 10px;font-size:14px;margin-bottom:12px}
+.kv span{color:var(--mute)}
+.ev{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.ev figure{margin:0}
+.ev canvas,.ev img{width:100%;aspect-ratio:4/3;border-radius:6px;background:#0b0e11;display:block;object-fit:cover}
+.ev figcaption{font-size:11px;color:var(--mute);margin-top:3px}
+.plan{font-size:14px;background:rgba(111,183,173,.08);border:1px solid rgba(111,183,173,.3);border-radius:8px;padding:10px 12px;margin-bottom:12px}
+.acts{display:flex;flex-wrap:wrap;gap:8px}
+.acts button{flex:1}
+.up{font-size:12px;color:var(--mute);display:inline-flex;gap:6px;align-items:center;cursor:pointer;margin-bottom:10px}
+.up input{display:none}
+.up u{color:var(--qing)}
+</style>
+<aside class="r">
+  <div id="tabs"><button id="tA" class="on">检测结果 <span id="cA">0</span></button><button id="tB">转现场复查 <span id="cB">0</span></button></div>
+  <div id="list"><p style="color:var(--mute);font-size:14px;margin:0">运行推理后，病害将定位到具体构件并在此列出。</p></div>
+  <div id="detail"><p class="empty">点选病害卡片、模型上的标注或任意构件查看详情。</p></div>
+  <p style="font-size:11px;color:var(--mute);margin-top:16px">页面中的检测结果与构件编号为演示数据，依据实操稿内容设定。</p>
+</aside>
+</main>
+<style>
+footer{display:flex;align-items:center;gap:18px;padding:10px 20px;border-top:1px solid var(--line);background:var(--panel);flex-wrap:wrap}
+#sum{display:flex;gap:22px;flex:1;flex-wrap:wrap}
+#sum div{font-size:12px;color:var(--mute)}
+#sum b{display:block;font-size:22px;color:var(--ink);font-variant-numeric:tabular-nums;line-height:1.2}
+#sum .a b{color:var(--qing)}#sum .r b{color:var(--jun)}#sum .y b{color:var(--amber)}
+footer .acts{flex:0 0 auto}
+@media (max-width:1100px){body{overflow:auto}#app{height:auto}main{grid-template-columns:1fr}#view{height:70vh}aside,aside.r{border:0}}
+</style>
+<footer>
+  <div id="sum">
+    <div>检出（≥阈值）<b id="sDet">–</b></div><div class="a">已确认<b id="sOk">0</b></div><div>排除误报<b id="sNo">0</b></div><div class="r">待复核<b id="sPend">0</b></div><div>运维抽查<b id="sSpot">0/3</b></div><div class="y">转现场复查<b id="sSite">0</b></div>
+  </div>
+  <div class="acts">
+    <button id="auto" disabled>一键复核（演示）</button>
+    <button id="spot" disabled>运维抽查 3 处</button>
+    <button id="write" class="pri" disabled>写入 BIM 模型</button>
+    <button id="copy" disabled>复制检测报告</button>
+  </div>
+</footer>
+</div>
+
+<style>
+#modal{position:fixed;inset:0;background:rgba(5,7,9,.78);display:none;align-items:center;justify-content:center;z-index:20;padding:20px}
+#modal .in{background:var(--panel);border:1px solid var(--line);border-radius:14px;width:min(1100px,100%);max-height:100%;overflow:auto;display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}
+#mv{position:relative;background:radial-gradient(ellipse at 50% 40%,#202a31,#0b0e11 80%);min-height:420px}
+#mv canvas{display:block;width:100%;height:100%}
+#mv .dim{position:absolute;left:14px;bottom:12px;font-size:13px;color:var(--mute)}
+#mv .pct{position:absolute;right:16px;top:12px;font-size:30px;font-weight:700;color:var(--qing);font-variant-numeric:tabular-nums}
+#mside{padding:22px}
+#mside h2{margin:0 0 4px;font-size:22px}
+#mside .sub{color:var(--mute);font-size:13px;margin-bottom:14px}
+#steps{list-style:none;padding:0;margin:0 0 14px}
+#steps li{display:flex;gap:10px;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px}
+#steps li i{flex:none;width:22px;height:22px;border-radius:50%;border:1px solid var(--line);display:grid;place-items:center;font-style:normal;font-size:12px;color:var(--mute)}
+#steps li.done i{background:var(--qing);border-color:var(--qing);color:#0c1513}
+#steps li.cur i{border-color:var(--qing);color:var(--qing)}
+#steps li span{color:var(--mute);font-size:12px;display:block}
+@media (max-width:800px){#modal .in{grid-template-columns:1fr}}
+</style>
+<div id="modal" role="dialog" aria-modal="true" aria-label="耍头 1:1 复核样件">
+  <div class="in">
+    <div id="mv"><canvas id="mc"></canvas><div class="pct" id="mPct"></div><div class="dim" id="mDim"></div></div>
+    <div id="mside">
+      <h2>耍头 · 1:1 复核样件</h2>
+      <div class="sub" id="mSub">构件编号 SG-2-S-03 · 二层南侧斗拱</div>
+      <ol id="steps"></ol>
+      <div class="acts" style="margin-bottom:14px"><button id="mPrint" class="pri">开始打印（演示）</button><button id="mView">切换：BIM 模型 / 打印件</button><button id="mClose">关闭</button></div>
+      <p class="note">复核样件是替换件的工艺验证件：曲面、卯口与 BIM 模型一致，经校企双导师和施工方复核确认后，才作为后续修缮的参考，不作为文物本体直接替换。</p>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { MeshSurfaceSampler } from 'three/addons/math/MeshSurfaceSampler.js';
+import { root, M, AX, AZ, terr, crossPlat, colOuter, colRing, colInner, shuaTou, shuaGeo } from './model.js';
+{
+const $ = id => document.getElementById(id);
+const lerp = (a, b, k) => a + (b - a) * k, clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const ease = x => x * x * (3 - 2 * x);
+
+// ---------------- stages ----------------
+const STAGES = [['任务确认', '队长下达 · 五类构件'], ['数据就位', '交互设计员供数'], ['参数推理', '技术工程员主操作'], ['人工复核', '逐条复核 · 运维抽查'], ['写入 BIM', 'BIM建模员接收']];
+let stage = 0; const done = new Set([0, 1]);
+function drawStages() { $('stages').innerHTML = STAGES.map((s, i) => `<div class="st ${i === stage ? 'on' : ''} ${done.has(i) ? 'done' : ''}"><b>${'①②③④⑤'[i]} ${s[0]}</b>${s[1]}</div>`).join(''); }
+stage = 2; drawStages();
+
+// ---------------- scope & sources ----------------
+const TYPES = ['柱', '梁', '枋', '斗拱', '屋面瓦作'];
+const scope = new Set(TYPES);
+$('scope').innerHTML = TYPES.map(t => `<span class="chip on" data-t="${t}" role="checkbox" aria-checked="true" tabindex="0">${t}</span>`).join('');
+$('scope').onclick = e => { const c = e.target.closest('.chip'); if (!c || running) return; const t = c.dataset.t; scope.has(t) ? scope.delete(t) : scope.add(t); c.classList.toggle('on', scope.has(t)); c.setAttribute('aria-checked', scope.has(t)); refresh(); };
+const SRC = [['cad', '校核后的 CAD 底图', '空间基准 · 轴网/柱网与实测一致', true], ['pc', '三维扫描点云切片', '按 5 mm 间距切片 · 配准误差 2 mm', false], ['img', '现场高清影像', '按构件编号归档', false]];
+$('srcs').innerHTML = SRC.map(s => `<div class="src"><i></i><b>${s[1]}</b><span>${s[2]}</span><label><input type="checkbox" data-l="${s[0]}" ${s[3] ? 'checked' : ''}>显示</label></div>`).join('');
+$('slice').oninput = () => { $('sliceV').textContent = $('slice').value + ' mm'; };
+$('thr').oninput = () => { thr = +$('thr').value; $('thrV').textContent = thr.toFixed(2); refresh(); };
+let thr = 0.8;
+
+// ---------------- three ----------------
+const view = $('view');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.localClippingEnabled = true;
+view.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 500);
+camera.position.set(22, 15, 26);
+const controls = new OrbitControls(camera, renderer.domElement); controls.target.set(0, 5.5, 0); controls.enableDamping = true; controls.maxPolarAngle = Math.PI * 0.495; controls.minDistance = 3; controls.maxDistance = 80;
+scene.add(new THREE.HemisphereLight(0xdfe9f2, 0x2a2622, 1.1));
+const sun = new THREE.DirectionalLight(0xfff1dd, 2.4); sun.position.set(-14, 26, 18); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 18, bottom: -10, near: 1, far: 70 }); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02; scene.add(sun);
+const fill = new THREE.DirectionalLight(0x9fbcd8, 0.6); fill.position.set(16, 8, -12); scene.add(fill);
+const ground = new THREE.Mesh(new THREE.CircleGeometry(60, 64), new THREE.MeshStandardMaterial({ color: 0x161c21, roughness: 1 }));
+ground.rotation.x = -Math.PI / 2; ground.position.y = -1.21; ground.receiveShadow = true; scene.add(ground);
+const grid = new THREE.GridHelper(60, 60, 0x2a3640, 0x1c252c); grid.position.y = -1.2; scene.add(grid);
+scene.add(root);
+function resize() { const w = view.clientWidth, h = view.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+const ro = new ResizeObserver(resize); ro.observe(view);
+
+// ---------------- components & ids ----------------
+const LVT = ['', '一层', '二层', '三层'], DIRT = { N: '北', S: '南', E: '东', W: '西', C: '中' };
+const TYPEN = { '柱': '柱', '梁': '梁', '枋': '额枋', '斗拱': '斗拱', '屋面瓦作': '屋面瓦作', '雀替': '雀替', '隔扇': '隔扇' };
+function side(p) { const [x, z] = p, ax = Math.abs(x), az = Math.abs(z); if (ax < 0.3 && az < 0.3) return 'C'; if (Math.abs(ax - az) < 0.3) return (z < 0 ? 'N' : 'S') + '-' + (x < 0 ? 'W' : 'E'); return az > ax ? (z < 0 ? 'N' : 'S') : (x < 0 ? 'W' : 'E'); }
+const sideText = s => s.split('-').map(c => DIRT[c]).join('');
+const comps = []; const used = {};
+root.updateMatrixWorld(true);
+root.traverse(o => {
+  const c = o.userData.comp; if (!c) return;
+  const box = new THREE.Box3().setFromObject(o); const center = box.getCenter(new THREE.Vector3());
+  let id, name; const sd = side(c.p);
+  if (c.part === '耍头') { id = `SG-${c.lv}-${c.side}-${String(c.k).padStart(2, '0')}`; name = `${LVT[c.lv]}${DIRT[c.side]}侧斗拱 · 耍头`; }
+  else {
+    const pre = { '柱': 'Z', '梁': 'L', '枋': 'EF', '斗拱': 'DG', '屋面瓦作': 'WZ', '雀替': 'QT', '隔扇': 'GS' }[c.type];
+    const inner = c.type === '柱' && c.lv < 3 && Math.max(Math.abs(c.p[0]), Math.abs(c.p[1])) < 2.6;
+    id = c.type === '斗拱' ? `DG-${c.lv}` : `${pre}-${c.lv}-${sd}${inner ? '-内' : ''}`;
+    name = c.name || `${LVT[c.lv]}${c.type === '斗拱' ? '' : sideText(sd) + (sd.includes('-') ? '角' : '侧')}${inner ? '内' : ''}${TYPEN[c.type]}`;
+    if (c.type === '梁' && c.lv === 3 && sd === 'S') { id = 'L-3-S-5'; name = '三层南侧五架梁'; }
+  }
+  if (used[id]) { used[id]++; id = id + '-' + used[id]; } else used[id] = 1;
+  const meshes = []; o.traverse(m => { if (m.isMesh) meshes.push(m); });
+  const sz3 = box.getSize(new THREE.Vector3()); const comp = { obj: o, ...c, id, name, center, box, meshes, big: Math.max(sz3.x, sz3.z) > 5 }; comps.push(comp); meshes.forEach(m => m.userData.owner = comp);
+});
+$('nComp').textContent = comps.length;
+const byId = id => comps.find(c => c.id === id);
+const nearest = (type, lv, x, z, part) => comps.filter(c => c.type === type && c.lv === lv && (part ? c.part === part : !c.part)).sort((a, b) => Math.hypot(a.p[0] - x, a.p[1] - z) - Math.hypot(b.p[0] - x, b.p[1] - z))[0];
+
+// ---------------- materials for states ----------------
+const matCache = new Map();
+function tint(mat, col) { const k = mat.uuid + col; if (!matCache.has(k)) { const m = mat.clone(); m.emissive = new THREE.Color(col); m.emissiveIntensity = 0.55; if (m.map) m.color = new THREE.Color(0xffffff); matCache.set(k, m); } return matCache.get(k); }
+const ghost = new THREE.MeshStandardMaterial({ color: 0x9fb3bf, transparent: true, opacity: 0.08, depthWrite: false, side: THREE.DoubleSide });
+root.traverse(m => { if (m.isMesh) m.userData.base = m.material; });
+const COL = { pend: 0xc8424f, ok: 0x6fb7ad, no: 0x69737c, site: 0xd9a347, sel: 0xffffff };
+let xray = false;
+function paint() {
+  const hl = new Map();
+  for (const d of dets) { const st = d.shown && state(d); d.spotM.visible = !!st; if (!st) continue; d.spotM.material.color.setHex(COL[sel === d ? 'sel' : st]); d.comps.forEach(c => { if (!c.big) hl.set(c, st); }); }
+  if (selComp && !hl.has(selComp)) hl.set(selComp, 'sel');
+  root.traverse(m => {
+    if (!m.isMesh) return; const st = m.userData.owner && hl.get(m.userData.owner);
+    if (st) m.material = tint(m.userData.base, COL[st]); else m.material = xray ? ghost : m.userData.base;
+    m.castShadow = !xray || !!st;
+  });
+}
+
+// ---------------- layers: CAD, point cloud, photos ----------------
+const cad = (() => {
+  const S = 2048, span = 26, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d');
+  const P = (x, z) => [(x / span + 0.5) * S, (z / span + 0.5) * S];
+  g.strokeStyle = 'rgba(111,183,173,.9)'; g.fillStyle = 'rgba(111,183,173,.95)'; g.lineWidth = 2; g.font = 'bold 34px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.setLineDash([22, 10, 4, 10]);
+  AX.forEach((x, i) => { const [a, b] = P(x, -11), [, e] = P(x, 11); g.beginPath(); g.moveTo(a, b); g.lineTo(a, e); g.stroke(); g.beginPath(); g.arc(a, b - 30, 24, 0, 7); g.setLineDash([]); g.stroke(); g.fillText('①②③④⑤⑥'[i], a, b - 29); g.setLineDash([22, 10, 4, 10]); });
+  AZ.forEach((z, i) => { const [a, b] = P(-11, z), [e] = P(11, z); g.beginPath(); g.moveTo(a, b); g.lineTo(e, b); g.stroke(); g.beginPath(); g.arc(a - 30, b, 24, 0, 7); g.setLineDash([]); g.stroke(); g.fillText('ABCDEF'[i], a - 30, b + 1); g.setLineDash([22, 10, 4, 10]); });
+  g.setLineDash([]); g.lineWidth = 3;
+  for (const poly of [terr, crossPlat]) { g.beginPath(); poly.forEach((p, i) => { const [a, b] = P(p[0], p[1]); i ? g.lineTo(a, b) : g.moveTo(a, b); }); g.closePath(); g.stroke(); }
+  [...colOuter, ...colRing, ...colInner].forEach(p => { const [a, b] = P(p[0], p[1]); g.fillRect(a - 9, b - 9, 18, 18); });
+  g.font = '28px sans-serif'; g.textAlign = 'left'; g.fillText('校核后 CAD 底图 · 一层平面', P(-12.4, 12.2)[0], P(0, 12.2)[1]);
+  const t = new THREE.CanvasTexture(c); t.anisotropy = 8;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(span, span), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false }));
+  m.rotation.x = -Math.PI / 2; m.position.y = -1.185; scene.add(m); return m;
+})();
+// point cloud
+const pc = (() => {
+  const targets = []; root.traverse(m => { if (m.isMesh && m.geometry.attributes.position) targets.push(m); });
+  const pts = [], tmp = new THREE.Vector3(), mi = new THREE.Matrix4(), mw = new THREE.Matrix4();
+  const DENS = 520; let total = 0;
+  for (const m of targets) {
+    let geo = m.geometry; if (!geo.attributes.normal) continue;
+    const s = new MeshSurfaceSampler(new THREE.Mesh(geo)).build(); const area = s.distribution ? s.distribution[s.distribution.length - 1] : 0.1;
+    const inst = m.isInstancedMesh ? m.count : 1;
+    const sc = new THREE.Vector3(); m.matrixWorld.decompose(new THREE.Vector3(), new THREE.Quaternion(), sc);
+    const n = Math.min(4000, Math.max(3, Math.round(area * sc.x * sc.z * DENS / Math.max(1, inst ** 0.3))));
+    for (let k = 0; k < inst; k++) {
+      mw.copy(m.matrixWorld); if (m.isInstancedMesh) { m.getMatrixAt(k, mi); mw.multiply(mi); }
+      for (let i = 0; i < n; i++) { s.sample(tmp); tmp.applyMatrix4(mw); pts.push(tmp.x, tmp.y, tmp.z); }
+      total += n; if (total > 260000) break;
+    }
+    if (total > 260000) break;
+  }
+  const N = pts.length / 3, idx = [...Array(N).keys()].sort((a, b) => pts[a * 3 + 1] - pts[b * 3 + 1]);
+  const P = new Float32Array(N * 3), C = new Float32Array(N * 3), col = new THREE.Color();
+  idx.forEach((j, i) => { P[i * 3] = pts[j * 3]; P[i * 3 + 1] = pts[j * 3 + 1]; P[i * 3 + 2] = pts[j * 3 + 2]; const h = clamp((pts[j * 3 + 1] + 1) / 15.5); col.setHSL(0.58 - h * 0.55, 0.65, 0.55 + 0.1 * Math.sin(h * 9)); C.set([col.r, col.g, col.b], i * 3); });
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(P, 3)); geo.setAttribute('color', new THREE.BufferAttribute(C, 3));
+  const p = new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.035, vertexColors: true, sizeAttenuation: true }));
+  p.visible = false; p.userData.ys = idx.map(j => pts[j * 3 + 1]); scene.add(p); $('nPts').textContent = N.toLocaleString('zh-CN'); return p;
+})();
+function pcUpTo(y) { const ys = pc.userData.ys; let lo = 0, hi = ys.length; while (lo < hi) { const m = (lo + hi) >> 1; ys[m] < y ? lo = m + 1 : hi = m; } pc.geometry.setDrawRange(0, lo); }
+// photo stations
+const photos = new THREE.Group(); {
+  const cone = new THREE.ConeGeometry(0.32, 0.55, 4, 1, true); cone.rotateX(-Math.PI / 2); cone.rotateZ(Math.PI / 4);
+  const mat = new THREE.MeshBasicMaterial({ color: 0xe9edf0, wireframe: true });
+  for (let i = 0; i < 24; i++) { const a = i / 24 * Math.PI * 2, r = 13 + (i % 2) * 2, y = [1.5, 5, 9][i % 3]; const m = new THREE.Mesh(cone, mat); m.position.set(Math.sin(a) * r, y, Math.cos(a) * r); m.lookAt(0, y * 0.8, 0); photos.add(m); }
+  photos.visible = false; scene.add(photos);
+}
+document.querySelectorAll('[data-l]').forEach(cb => cb.onchange = () => { const v = cb.checked; ({ cad, pc, img: photos })[cb.dataset.l].visible = v; if (cb.dataset.l === 'pc' && v && !running) pcUpTo(99); });
+// scan plane
+const scanPlane = new THREE.Mesh(new THREE.PlaneGeometry(22, 22), new THREE.MeshBasicMaterial({ color: 0x6fb7ad, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false }));
+scanPlane.rotation.x = -Math.PI / 2; scanPlane.visible = false; scene.add(scanPlane);
+const scanEdge = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(22, 22)), new THREE.LineBasicMaterial({ color: 0x6fb7ad })); scanPlane.add(scanEdge);
+
+// ---------------- detections (demo data based on the script) ----------------
+const st03 = byId('SG-2-S-03');
+const DEF = [
+  { key: 'D1', comps: [byId('Z-2-N-W'), byId('EF-2-N')], at: [-4.1, 6.25, -4.1], title: '榫卯节点松动', where: '二层西北角柱（Z-2-N-W）与额枋（EF-2-N）连接处', metric: '节点缝隙增大，榫头有外拔迹象', conf: 0.91, kind: 'joint', plan: '采用高强度、低粘度环氧树脂进行压力注浆加固。', voice: '二层西北角柱，Z-2-N-W，与额枋，EF-2-N，连接处，榫卯节点存在松动迹象，建议采用高强度、低粘度环氧树脂进行压力注浆加固。', truth: true, key3: true },
+  { key: 'D2', comps: [byId('L-3-S-5')], at: [0, 10.4, 2.5], title: '横向裂缝', where: '三层南侧五架梁（L-3-S-5）中部', metric: '最大宽度 3 mm，深度约 5 cm', conf: 0.88, kind: 'crack', plan: '采用“剔、补、嵌、粘”的传统工艺，结合碳纤维布包裹进行复合加固。', voice: '三层南侧的五架梁，L-3-S-5，中部检测到横向裂缝，最大宽度3毫米，深度约5厘米。建议采用剔、补、嵌、粘的传统工艺，结合碳纤维布包裹进行复合加固。', truth: true, key3: true },
+  { key: 'D3', comps: [st03], at: null, title: '次要构件损坏严重 · 需更换', where: '二层南侧斗拱 · 耍头（SG-2-S-03）', metric: '蚂蚱头端部劈裂缺损', conf: 0.93, kind: 'missing', plan: '构件形体复杂、手工制作周期长：先从 BIM 模型导出 1:1 数字模型（STP），打印 1:1 复核样件作为替换件的工艺验证件。', voice: '二层南侧斗拱耍头，S G-2-S-03，端部劈裂缺损，损坏严重，建议更换。', truth: true, key3: true, replace: true },
+  { comps: [nearest('柱', 1, 2.5, 5.7)], title: '柱根糟朽', metric: '糟朽深度约 2 cm', conf: 0.89, kind: 'rot', plan: '剔除糟朽部分，同材墩接。', truth: true },
+  { comps: [nearest('柱', 1, -5.7, -2.5)], title: '柱身干缩裂缝', metric: '宽约 1.5 mm', conf: 0.84, kind: 'crack', plan: '嵌补木条，胶粘牢固。', truth: true },
+  { comps: [nearest('枋', 1, 5.7, 0)], title: '额枋下挠', metric: '跨中下挠约 12 mm', conf: 0.82, kind: 'sag', plan: '加设托木并纳入变形监测。', truth: true },
+  { comps: [nearest('枋', 2, -4.1, 0)], title: '油饰地仗起皮脱落', metric: '面积约 0.4 ㎡', conf: 0.86, kind: 'paint', plan: '清理后按原工艺重做地仗与油饰。', truth: true },
+  { comps: [nearest('梁', 1, 0, -2.5)], title: '梁端劈裂', metric: '长约 30 cm', conf: 0.85, kind: 'split', plan: '铁箍加固，裂缝内嵌补。', truth: true },
+  { comps: [byId('DG-1')], at: [5.7, 3.0, 1.2], title: '栌斗压陷', metric: '压陷约 4 mm', conf: 0.83, kind: 'crush', plan: '垫补找平，必要时更换斗耳。', truth: true },
+  { comps: [byId('DG-3')], at: [2.5, 10.8, -1.0], title: '散斗缺失 2 处', metric: '缺失 2 件', conf: 0.87, kind: 'missing', plan: '按原形制补配。', truth: true },
+  { comps: [nearest('屋面瓦作', 1, 5.5, 0)], at: [6.2, 4.0, 1.6], title: '瓦件碎裂', metric: '约 6 块', conf: 0.92, kind: 'tile', plan: '更换同规格瓦件。', truth: true },
+  { comps: [byId('WZ-2-C')], at: [-3.2, 7.25, 4.4], title: '瓦垄局部滑移', metric: '滑移约 3 cm', conf: 0.81, kind: 'tile', plan: '揭瓦重铺，坐浆固定。', truth: true },
+  { comps: [byId('WZ-3-C')], at: [0, 14.2, 0], title: '脊饰开裂', metric: '裂缝长约 15 cm', conf: 0.84, kind: 'crack', plan: '修补灰缝，粘接加固。', truth: true },
+  { comps: [nearest('柱', 3, 2.5, -2.5)], title: '虫蛀孔洞', metric: '孔洞约 8 处', conf: 0.83, kind: 'insect', plan: '药剂灌注后填补。', truth: true },
+  { comps: [nearest('枋', 2, 4.1, 0)], title: '榫头拔榫', metric: '拔出约 6 mm', conf: 0.86, kind: 'joint', plan: '归安复位，铁件加固。', truth: true },
+  { comps: [nearest('柱', 1, -2.5, 5.7)], title: '疑似竖向裂缝', metric: 'AI 识别长约 40 cm', conf: 0.82, kind: 'fp', plan: '复核比对：表面水渍，点云切片截面连续、无断面缺口，判为误报。', truth: false },
+  { comps: [nearest('屋面瓦作', 1, 0, 5.5)], at: [-1.4, 4.0, 6.3], title: '瓦垄疑似松动', metric: 'AI 置信度不足', conf: 0.72, kind: 'tile', plan: '低于阈值，转现场复查。', truth: true },
+  { comps: [byId('DG-2')], at: [-4.3, 6.8, 2.0], title: '斗拱疑似裂缝', metric: 'AI 置信度不足', conf: 0.66, kind: 'crack', plan: '低于阈值，转现场复查。', truth: true },
+];
+const spotGeo = new THREE.SphereGeometry(0.42, 24, 16);
+const dets = DEF.filter(d => d.comps.every(Boolean)).map((d, i) => {
+  const c0 = d.comps[0]; const at = d.at ? new THREE.Vector3(...d.at) : c0.center.clone();
+  const spotM = new THREE.Mesh(spotGeo, new THREE.MeshBasicMaterial({ color: 0xc8424f, transparent: true, opacity: 0.45, depthWrite: false })); spotM.position.copy(at); spotM.visible = false; spotM.renderOrder = 5; scene.add(spotM);
+  return { ...d, spotM, n: i + 1, code: 'BH-' + String(i + 1).padStart(3, '0'), at, type: c0.type, where: d.where || `${c0.name}（${c0.id}）`, status: 'pend', spot: false, shown: false, photo: null };
+});
+const pass = d => d.conf >= thr && scope.has(d.type);
+const inScope = d => scope.has(d.type);
+function state(d) { if (!inScope(d)) return null; if (!pass(d)) return 'site'; return d.status; }
+
+// ---------------- markers ----------------
+function drawMarks() {
+  $('marks').innerHTML = dets.filter(d => d.shown && state(d)).map(d => `<div class="mk ${state(d) === 'pend' ? '' : state(d)} ${sel === d ? 'sel' : ''}" data-n="${d.n}"><span>${d.code}${sel === d ? ' ' + d.title : ''}</span><i></i><em></em></div>`).join('');
+}
+$('marks').onclick = e => { const m = e.target.closest('.mk'); if (m) select(dets.find(d => d.n == m.dataset.n), true); };
+const v3 = new THREE.Vector3();
+function placeMarks() {
+  const w = view.clientWidth, h = view.clientHeight;
+  for (const el of $('marks').children) { const d = dets.find(x => x.n == el.dataset.n); v3.copy(d.at).project(camera); el.style.left = ((v3.x + 1) / 2 * w) + 'px'; el.style.top = ((1 - v3.y) / 2 * h) + 'px'; el.style.display = v3.z < 1 ? '' : 'none'; }
+}
+
+// ---------------- list & detail ----------------
+let tab = 'A', sel = null, selComp = null;
+$('tA').onclick = () => { tab = 'A'; $('tA').classList.add('on'); $('tB').classList.remove('on'); drawList(); };
+$('tB').onclick = () => { tab = 'B'; $('tB').classList.add('on'); $('tA').classList.remove('on'); drawList(); };
+const STT = { pend: '待复核', ok: '已确认', no: '已排除', site: '转现场复查' };
+function drawList() {
+  const shown = dets.filter(d => d.shown && inScope(d));
+  const A = shown.filter(pass), B = shown.filter(d => !pass(d));
+  $('cA').textContent = A.length; $('cB').textContent = B.length;
+  const L = tab === 'A' ? A : B;
+  $('list').innerHTML = L.length ? L.map(d => { const s = state(d); return `<div class="card ${s === 'pend' ? '' : s} ${sel === d ? 'sel' : ''}" data-n="${d.n}"><div class="t"><b>${d.code} · ${d.title}</b><span class="tag">${STT[s]}${d.spot ? ' · 抽查✓' : ''}${d.bim ? ' · BIM' : ''}</span></div><div class="s">${d.where}</div><div class="cf">置信度 <i><u style="width:${d.conf * 100}%;background:${d.conf >= thr ? 'var(--qing)' : 'var(--amber)'}"></u></i> ${d.conf.toFixed(2)}</div></div>`; }).join('')
+    : `<p style="color:var(--mute);font-size:14px;margin:0">${running || dets.some(d => d.shown) ? '暂无' : '运行推理后，病害将定位到具体构件并在此列出。'}</p>`;
+}
+$('list').onclick = e => { const c = e.target.closest('.card'); if (c) select(dets.find(d => d.n == c.dataset.n), true); };
+function select(d, fly) {
+  sel = d; selComp = null; drawList(); drawMarks(); placeMarks(); paint();
+  const s = state(d), c = d.comps;
+  $('detail').innerHTML = `<h3>${d.code} · ${d.title}</h3>
+  <div class="kv"><span>构件</span><b>${c.map(x => `${x.name} ${x.id}`).join('<br>')}</b><span>位置</span><div>${d.where}</div><span>量化指标</span><div>${d.metric}</div><span>置信度</span><div>${d.conf.toFixed(2)}（阈值 ${thr.toFixed(2)}）</div><span>状态</span><div>${STT[s]}${d.spot ? ' · 运维抽查一致' : ''}${d.bim ? ' · 已写入 BIM' : ''}</div></div>
+  <div class="ev"><figure><canvas id="evA" width="400" height="300"></canvas><figcaption>点云切片比对 · 间距 ${$('slice').value} mm</figcaption></figure>
+  <figure>${d.photo ? `<img src="${d.photo}" alt="现场照片">` : '<canvas id="evB" width="400" height="300"></canvas>'}<figcaption>${d.photo ? '现场影像（已上传）' : '现场影像 · 示意图'}</figcaption></figure></div>
+  <label class="up"><input type="file" accept="image/*" id="upl"><u>上传现场照片</u> 替换示意图（按构件编号归档）</label>
+  <div class="plan"><b>AI 加固建议：</b>${d.plan}</div>
+  <div class="acts">${s === 'site' ? '<button disabled>低于阈值 · 转现场复查</button>' : `<button id="bOk" class="pri" ${s === 'ok' || d.bim ? 'disabled' : ''}>确认病害</button><button id="bNo" class="dan" ${s === 'no' || d.bim ? 'disabled' : ''}>排除误报</button>`}
+  ${d.replace ? '<button id="bPrint">构件更换 · 打印 1:1 复核样件</button>' : ''}</div>`;
+  drawEvidence(d);
+  $('upl').onchange = e => { const f = e.target.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => { d.photo = r.result; select(d); }; r.readAsDataURL(f); };
+  if ($('bOk')) $('bOk').onclick = () => { d.status = 'ok'; refresh(); select(d); };
+  if ($('bNo')) $('bNo').onclick = () => { d.status = 'no'; refresh(); select(d); };
+  if ($('bPrint')) $('bPrint').onclick = openModal;
+  if (fly) flyTo(d.at, d.comps[0].type === '屋面瓦作' ? 10 : 8);
+}
+function showComp(c) {
+  sel = null; selComp = c; drawList(); drawMarks(); paint();
+  const ds = dets.filter(d => d.shown && d.comps.includes(c));
+  $('detail').innerHTML = `<h3>BIM 构件属性</h3><div class="kv"><span>名称</span><b>${c.name}</b><span>编码</span><div>${c.id}</div><span>类型</span><div>${TYPEN[c.type]}${scope.has(c.type) ? '' : '（不在本次检测范围）'}</div><span>楼层</span><div>${LVT[c.lv]}</div><span>病害记录</span><div>${ds.length ? ds.map(d => `${d.code} ${d.title}（${STT[state(d)]}${d.bim ? '，已写入' : ''}）`).join('<br>') : '无'}</div></div>`;
+}
+// evidence drawings (schematic)
+function drawEvidence(d) {
+  const a = $('evA').getContext('2d'), W = 400, H = 300, r = mulberry(d.n * 99);
+  a.fillStyle = '#0b0e11'; a.fillRect(0, 0, W, H);
+  a.strokeStyle = 'rgba(255,255,255,.06)'; for (let x = 0; x < W; x += 20) { a.beginPath(); a.moveTo(x, 0); a.lineTo(x, H); a.stroke(); } for (let y = 0; y < H; y += 20) { a.beginPath(); a.moveTo(0, y); a.lineTo(W, y); a.stroke(); }
+  const round = d.type === '柱', gapAt = d.kind === 'crack' || d.kind === 'split' || d.kind === 'joint';
+  const inShape = (x, y) => {
+    if (d.kind === 'tile') return y > 120 + 18 * Math.sin(x / 22) && y < 150 + 18 * Math.sin(x / 22) && !(x > 230 && x < 270 && d.conf > 0.75);
+    if (round) { const q = Math.hypot(x - 200, y - 150); if (q > 95) return false; if (d.kind === 'rot' && x > 250 && y > 170) return false; if (d.kind === 'insect' && ((x - 170) ** 2 + (y - 120) ** 2 < 90 || (x - 230) ** 2 + (y - 180) ** 2 < 120)) return false; if (d.kind === 'crack' && Math.abs(y - 150 - (x - 200) * 0.15) < 3 && x > 200) return false; return true; }
+    if (x < 70 || x > 330 || y < 70 || y > 230) return false;
+    if (d.kind === 'joint' && x > 196 && x < 208) return false;
+    if (gapAt && Math.abs(x - 200 - (y - 70) * 0.05) < 4 && y > 70 && y < 70 + 110) return false;
+    if (d.kind === 'missing' && x > 260 && y < 140 + (x - 260)) return false;
+    if (d.kind === 'crush' && y < 70 + 14 * Math.exp(-((x - 200) ** 2) / 2400)) return false;
+    return true;
+  };
+  for (let i = 0; i < 2600; i++) { const x = r() * W, y = r() * H; if (!inShape(x, y)) continue; a.fillStyle = `hsl(${175 + r() * 30},55%,${50 + r() * 25}%)`; a.fillRect(x, y, 2, 2); }
+  a.strokeStyle = '#c8424f'; a.lineWidth = 2; a.setLineDash([6, 4]);
+  if (d.kind !== 'fp') { a.beginPath(); a.arc(round ? 240 : 205, round ? 160 : 130, 48, 0, 7); a.stroke(); }
+  a.setLineDash([]); a.fillStyle = '#e9edf0'; a.font = '15px sans-serif'; a.fillText(d.kind === 'fp' ? '截面连续 · 无断面缺口' : d.metric, 14, 286); a.fillStyle = '#8d9aa5'; a.fillText(`切片 ${d.comps[0].id}`, 14, 22);
+  if (!$('evB')) return;
+  const b = $('evB').getContext('2d');
+  const wood = d.type === '屋面瓦作' ? '#59636b' : d.type === '斗拱' ? '#a8823c' : '#7a2a1c';
+  b.fillStyle = wood; b.fillRect(0, 0, W, H);
+  for (let i = 0; i < 70; i++) { b.strokeStyle = `rgba(0,0,0,${0.05 + r() * 0.12})`; b.lineWidth = 1 + r() * 2; b.beginPath(); const y0 = r() * H; b.moveTo(0, y0); for (let x = 0; x <= W; x += 20) b.lineTo(x, y0 + Math.sin(x / 40 + i) * 4); b.stroke(); }
+  if (d.type === '屋面瓦作') { b.fillStyle = 'rgba(255,255,255,.08)'; for (let x = 0; x < W; x += 40) b.fillRect(x, 0, 18, H); }
+  b.strokeStyle = 'rgba(10,6,4,.9)'; b.lineWidth = d.kind === 'crack' || d.kind === 'split' ? 3 : 2;
+  if (d.kind === 'fp') { b.fillStyle = 'rgba(30,20,15,.45)'; b.beginPath(); b.ellipse(200, 150, 26, 90, 0.1, 0, 7); b.fill(); }
+  else if (['crack', 'split', 'joint'].includes(d.kind)) { b.beginPath(); let x = 60, y = 150; b.moveTo(x, y); while (x < 340) { x += 12 + r() * 10; y += (r() - 0.5) * 16; b.lineTo(x, y); } b.stroke(); }
+  else if (d.kind === 'missing' || d.kind === 'tile') { b.fillStyle = '#0b0e11'; b.beginPath(); b.moveTo(250, 40); b.lineTo(360, 60); b.lineTo(340, 170); b.lineTo(270, 140); b.fill(); }
+  else { b.fillStyle = 'rgba(60,40,25,.75)'; for (let i = 0; i < 9; i++) { b.beginPath(); b.arc(150 + r() * 120, 100 + r() * 110, 6 + r() * 16, 0, 7); b.fill(); } }
+  b.fillStyle = 'rgba(0,0,0,.55)'; b.fillRect(0, H - 30, W, 30); b.fillStyle = '#fff'; b.font = '14px sans-serif'; b.fillText(`${d.comps[0].id} · 示意，非现场照片`, 12, H - 10);
+}
+function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+// ---------------- camera fly ----------------
+let fly = null;
+function flyTo(p, dist = 7) {
+  let dir = new THREE.Vector3(p.x, 0, p.z); if (dir.length() < 0.5) dir = camera.position.clone().sub(controls.target).setY(0); dir.normalize(); dir.y = 0.55; dir.normalize();
+  fly = { t0: performance.now(), d: 900, fromP: camera.position.clone(), fromT: controls.target.clone(), toT: p.clone(), toP: p.clone().add(dir.multiplyScalar(dist)) };
+}
+document.querySelectorAll('[data-v]').forEach(b => b.onclick = () => {
+  const top = b.dataset.v === 'top';
+  fly = { t0: performance.now(), d: 900, fromP: camera.position.clone(), fromT: controls.target.clone(), toT: new THREE.Vector3(0, top ? 0 : 5.5, 0), toP: top ? new THREE.Vector3(0.01, 34, 0.5) : new THREE.Vector3(22, 15, 26) };
+});
+$('xray').onclick = () => { xray = !xray; $('xray').classList.toggle('on', xray); paint(); };
+const clip = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0.05); let cutOn = false;
+$('cut').onclick = () => { cutOn = !cutOn; $('cut').classList.toggle('on', cutOn); renderer.clippingPlanes = cutOn ? [clip] : []; };
+let voiceOn = true;
+$('voice').onclick = () => { voiceOn = !voiceOn; $('voice').classList.toggle('on', voiceOn); $('voice').textContent = voiceOn ? 'AI 语音 开' : 'AI 语音 关'; if (!voiceOn) try { speechSynthesis.cancel(); } catch (e) { } };
+function say(text) {
+  $('voiceCap').innerHTML = `<b>AI</b>${text}`; $('voiceCap').style.display = 'block';
+  clearTimeout(say.t); say.t = setTimeout(() => $('voiceCap').style.display = 'none', Math.max(5000, text.length * 230));
+  if (!voiceOn) return; try { const u = new SpeechSynthesisUtterance(text); u.lang = 'zh-CN'; u.rate = 1.02; const v = speechSynthesis.getVoices().find(v => /zh/i.test(v.lang)); if (v) u.voice = v; speechSynthesis.speak(u); } catch (e) { }
+}
+function toast(t) { $('toast').textContent = t; $('toast').style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => $('toast').style.display = 'none', 3800); }
+
+// picking components
+const ray = new THREE.Raycaster(); let down = null;
+renderer.domElement.addEventListener('pointerdown', e => down = [e.clientX, e.clientY]);
+renderer.domElement.addEventListener('pointerup', e => {
+  if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
+  const r = renderer.domElement.getBoundingClientRect(); ray.setFromCamera({ x: (e.clientX - r.left) / r.width * 2 - 1, y: -(e.clientY - r.top) / r.height * 2 + 1 }, camera);
+  const hit = ray.intersectObject(root, true).find(h => h.object.userData.owner && h.object.visible);
+  const pk = $('pick');
+  if (!hit) { pk.style.display = 'none'; return; }
+  const c = hit.object.userData.owner; const d = dets.find(x => x.shown && x.comps.includes(c) && state(x));
+  pk.innerHTML = `<b>${c.name}</b><br>${c.id} · ${TYPEN[c.type]} · ${LVT[c.lv]}`; pk.style.display = 'block';
+  d ? select(d) : showComp(c);
+});
+
+// ---------------- run inference ----------------
+let running = false, ran = false;
+const LOG = [[0.02, '载入校核后 CAD 底图，建立空间基准（轴网 ①–⑥ / A–F）'], [0.06, '载入点云：配准误差 2 mm，按 %s mm 间距切片'], [0.1, '载入现场高清影像，按构件编号对齐'], [0.14, '构件分割：柱 / 梁 / 枋 / 斗拱 / 屋面瓦作'], [0.95, '推理完成，结果按置信度阈值分流']];
+$('run').onclick = () => {
+  if (running) return; if (!scope.size) { toast('请至少选择一类构件'); return; }
+  running = true; ran = true; $('run').disabled = true; stage = 2; drawStages();
+  dets.forEach(d => { d.shown = false; d.status = 'pend'; d.spot = false; d.bim = false; }); sel = null; drawList(); drawMarks(); paint();
+  try { speechSynthesis.cancel(); } catch (e) { }
+  $('log').innerHTML = ''; const t0 = performance.now(), D = 12000; let li = 0;
+  pc.visible = true; scanPlane.visible = true; document.querySelector('[data-l=pc]').checked = true;
+  const order = dets.slice().sort((a, b) => a.at.y - b.at.y); const voiced = [];
+  fly = { t0: performance.now(), d: 1200, fromP: camera.position.clone(), fromT: controls.target.clone(), toT: new THREE.Vector3(0, 5.5, 0), toP: new THREE.Vector3(20, 13, 23) };
+  const step = () => {
+    const k = clamp((performance.now() - t0) / D); $('prog').firstElementChild.style.width = (k * 100) + '%';
+    while (li < LOG.length && LOG[li][0] <= k) { $('log').insertAdjacentHTML('beforeend', `<p>${LOG[li][1].replace('%s', $('slice').value)}</p>`); li++; }
+    const y = lerp(-1.3, 15, clamp((k - 0.15) / 0.78)); scanPlane.position.y = y; pcUpTo(y);
+    for (const d of order) if (!d.shown && inScope(d) && d.at.y < y) {
+      d.shown = true; const p = pass(d);
+      $('log').insertAdjacentHTML('beforeend', `<p class="k">${p ? '检出' : '低置信'} ${d.code} ${d.comps[0].id} ${d.title} · ${d.conf.toFixed(2)}</p>`);
+      if (d.key3 && p) voiced.push(d);
+      drawList(); drawMarks(); paint();
+    }
+    $('log').scrollTop = 1e6;
+    if (k < 1) requestAnimationFrame(step);
+    else {
+      running = false; $('run').disabled = false; $('run').textContent = '重新运行推理'; scanPlane.visible = false; pcUpTo(99); pc.visible = false; document.querySelector('[data-l=pc]').checked = false;
+      done.add(2); stage = 3; drawStages(); refresh();
+      const v = voiced.filter(d => d.key !== 'D3'); if (v.length) { say(v.map(d => d.voice).join('')); select(v[0], true); }
+    }
+  };
+  requestAnimationFrame(step);
+};
+
+// ---------------- review / spot check / write BIM ----------------
+function refresh() {
+  const A = dets.filter(d => d.shown && inScope(d) && pass(d));
+  const ok = A.filter(d => d.status === 'ok').length, no = A.filter(d => d.status === 'no').length, pend = A.length - ok - no;
+  const spot = A.filter(d => d.spot).length, site = dets.filter(d => d.shown && inScope(d) && !pass(d)).length;
+  $('sDet').textContent = ran ? A.length : '–'; $('sOk').textContent = ok; $('sNo').textContent = no; $('sPend').textContent = pend; $('sSpot').textContent = Math.min(spot, 3) + '/3'; $('sSite').textContent = site;
+  $('auto').disabled = !ran || running || pend === 0; $('spot').disabled = !ran || running || pend > 0 || spot >= 3 || ok < 3;
+  const written = A.some(d => d.bim);
+  $('write').disabled = !ran || running || pend > 0 || spot < 3 || written; $('copy').disabled = !written;
+  drawList(); drawMarks(); paint();
+}
+$('auto').onclick = () => { dets.forEach(d => { if (d.shown && pass(d) && d.status === 'pend') d.status = d.truth ? 'ok' : 'no'; }); refresh(); const A = dets.filter(d => d.shown && pass(d)); toast(`复核完毕：与点云切片、现场影像逐条比对，确认 ${A.filter(d => d.status === 'ok').length} 处，排除误报 ${A.filter(d => d.status === 'no').length} 处`); if (sel) select(sel); };
+$('spot').onclick = () => {
+  const ok = dets.filter(d => d.shown && pass(d) && d.status === 'ok' && !d.spot); const pick = [];
+  const key = ok.filter(d => d.key3); while (pick.length < 3 && (key.length || ok.length)) { const src = key.length ? key : ok; const d = src.splice(Math.floor(Math.random() * src.length), 1)[0]; if (!pick.includes(d)) pick.push(d); const j = ok.indexOf(d); if (j >= 0) ok.splice(j, 1); }
+  pick.forEach((d, i) => setTimeout(() => { d.spot = true; select(d, true); refresh(); if (i === pick.length - 1) toast('运维抽查复核 3 处：与 AI 定位一致，同意写入模型'); }, i * 1300));
+};
+$('write').onclick = () => {
+  const ok = dets.filter(d => d.shown && pass(d) && d.status === 'ok');
+  ok.forEach((d, i) => setTimeout(() => { d.bim = true; d.comps.forEach(c => c.obj.userData.bim = d.code); select(d); refresh(); if (i === ok.length - 1) { done.add(3); done.add(4); stage = 4; drawStages(); toast(`已写入 BIM：${ok.length} 处病害绑定构件编码并标注加固方案，移交 BIM 建模员`); } }, i * 260));
+};
+$('copy').onclick = async () => {
+  const A = dets.filter(d => d.shown && inScope(d));
+  const lines = ['钧瓷博物馆 AI 病害检测报告', `切片间距 ${$('slice').value} mm · 置信度阈值 ${thr.toFixed(2)} · 检测范围 ${[...scope].join('、')}`, ''];
+  A.forEach(d => lines.push(`${d.code}\t${d.comps.map(c => c.id).join('/')}\t${d.title}\t${d.metric}\t置信度 ${d.conf.toFixed(2)}\t${STT[state(d)]}${d.spot ? '（抽查一致）' : ''}\t${d.plan}`));
+  try { await navigator.clipboard.writeText(lines.join('\n')); toast('检测报告已复制，可粘贴到表格或文档'); } catch (e) { toast('浏览器未允许复制'); }
+};
+
+// ---------------- 耍头 modal: 1:1 sample print ----------------
+const mr = new THREE.WebGLRenderer({ canvas: $('mc'), antialias: true, alpha: true }); mr.localClippingEnabled = true; mr.outputColorSpace = THREE.SRGBColorSpace; mr.toneMapping = THREE.ACESFilmicToneMapping;
+const ms = new THREE.Scene(), mcam = new THREE.PerspectiveCamera(30, 1, 0.01, 20);
+ms.add(new THREE.HemisphereLight(0xffffff, 0x333333, 1.4)); const ml = new THREE.DirectionalLight(0xffffff, 2); ml.position.set(1, 2, 1.5); ms.add(ml);
+const g2 = shuaGeo.clone(); g2.computeBoundingBox(); const bb = g2.boundingBox; g2.translate(-(bb.min.x + bb.max.x) / 2, -bb.min.y, 0);
+const pclip = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1);
+const bimMat = M.gold.clone(), printMat = new THREE.MeshStandardMaterial({ color: 0xd8d3c8, roughness: 0.7, clippingPlanes: [pclip] });
+const part = new THREE.Mesh(g2, bimMat); ms.add(part);
+const edges = new THREE.LineSegments(new THREE.EdgesGeometry(g2, 25), new THREE.LineBasicMaterial({ color: 0x6fb7ad, transparent: true, opacity: 0.6 })); ms.add(edges);
+const bed = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.01, 0.4), new THREE.MeshStandardMaterial({ color: 0x2a3138 })); bed.position.y = -0.006; ms.add(bed);
+const sz = bb.getSize(new THREE.Vector3());
+$('mDim').textContent = `外形尺寸 ${Math.round(sz.x * 1000)} × ${Math.round(sz.z * 1000)} × ${Math.round(sz.y * 1000)} mm（取自 BIM 模型 · 1:1）`;
+const STEPS = [['BIM 模型提取构件', 'SG-2-S-03 耍头 1:1 数字模型'], ['导出 STP 格式', '保留曲面与卯口几何'], ['导入 3D 打印软件', '切片、生成打印路径'], ['打印 1:1 复核样件', '替换件的工艺验证件'], ['校企双导师与施工方复核', '确认后作为修缮参考']];
+let mStep = 1, printing = null, showPrint = false, mOpen = false;
+const drawSteps = () => { $('steps').innerHTML = STEPS.map((s, i) => `<li class="${i < mStep ? 'done' : i === mStep ? 'cur' : ''}"><i>${i < mStep ? '✓' : i + 1}</i><div>${s[0]}<span>${s[1]}</span></div></li>`).join(''); };
+function openModal() { $('modal').style.display = 'flex'; mOpen = true; mStep = Math.max(mStep, 2); drawSteps(); sizeM(); $('mClose').focus(); }
+function sizeM() { const c = $('mv'); mr.setSize(c.clientWidth, c.clientHeight, false); mcam.aspect = c.clientWidth / c.clientHeight; mcam.updateProjectionMatrix(); }
+$('mClose').onclick = () => { $('modal').style.display = 'none'; mOpen = false; };
+$('modal').onclick = e => { if (e.target.id === 'modal') $('mClose').onclick(); };
+addEventListener('keydown', e => { if (e.key === 'Escape' && mOpen) $('mClose').onclick(); });
+$('mView').onclick = () => { showPrint = !showPrint; part.material = showPrint ? printMat : bimMat; if (!showPrint) pclip.constant = 1; else if (!printing && mStep < 4) pclip.constant = 0; };
+$('mPrint').onclick = () => { mStep = 3; drawSteps(); showPrint = true; part.material = printMat; printing = { t0: performance.now(), d: 9000 }; $('mPrint').disabled = true; };
+new ResizeObserver(() => mOpen && sizeM()).observe($('mv'));
+drawSteps();
+
+// ---------------- loop ----------------
+function loop(now) {
+  if (fly) { const k = ease(clamp((now - fly.t0) / fly.d)); camera.position.lerpVectors(fly.fromP, fly.toP, k); controls.target.lerpVectors(fly.fromT, fly.toT, k); if (k >= 1) fly = null; }
+  controls.update(); renderer.render(scene, camera); placeMarks();
+  if (running) scanEdge.material.opacity = 1;
+  if (mOpen) {
+    const a = now / 3000; mcam.position.set(Math.cos(a) * 1.7, 0.6, Math.sin(a) * 1.7); mcam.lookAt(0, 0.05, 0);
+    if (printing) { const k = clamp((now - printing.t0) / printing.d); pclip.constant = k * sz.y * 1.02; $('mPct').textContent = Math.round(k * 100) + '%'; if (k >= 1) { printing = null; mStep = 5; drawSteps(); $('mPct').textContent = '完成'; $('mPrint').disabled = false; $('mPrint').textContent = '重新打印（演示）'; } }
+    mr.render(ms, mcam);
+  }
+  requestAnimationFrame(loop);
+}
+resize(); refresh(); requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
